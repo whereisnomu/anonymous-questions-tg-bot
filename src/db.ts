@@ -21,6 +21,8 @@ const db = new Database(dbPath);
 
 db.pragma("journal_mode = WAL");
 
+// Для MVP мы создаем схему прямо на старте приложения.
+// Это удобно как учебный прием: вся структура БД видна в одном месте.
 db.exec(`
   CREATE TABLE IF NOT EXISTS users (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -220,6 +222,8 @@ export function getUserByTelegramId(telegramId: number): UserRecord {
 
 export function createQuestion(studentId: number, text: string): QuestionRecord {
   const result = insertQuestionStatement.run(studentId, text);
+  // Историю общения храним отдельно от "официального" ответа, чтобы позже
+  // можно было показывать тред по студенту, а не только статус вопроса.
   insertConversationEntryStatement.run(studentId, result.lastInsertRowid, "student_question", text);
   const question = getQuestionByIdStatement.get(result.lastInsertRowid) as QuestionWithStudent | undefined;
 
@@ -271,6 +275,7 @@ function insertConversationEntry(
 }
 
 const answerQuestionTransaction = db.transaction((questionId: number, teacherId: number, studentId: number, text: string) => {
+  // Ответ, смена статуса вопроса и запись в историю должны происходить как одно действие.
   insertAnswerStatement.run(questionId, teacherId, text);
   markAnsweredStatement.run(questionId);
   insertConversationEntry(studentId, questionId, "teacher_answer", text);

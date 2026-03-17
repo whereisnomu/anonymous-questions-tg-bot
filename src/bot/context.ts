@@ -18,6 +18,8 @@ export type BotContext = Context & {
   session?: SessionData;
 };
 
+// Session в Telegraf нужна, чтобы бот понимал смысл следующего сообщения:
+// например, это новый вопрос студента или ответ преподавателя.
 export const sessionMiddleware = session<SessionData, BotContext>({
   defaultSession: () => ({
     student: { mode: "idle" },

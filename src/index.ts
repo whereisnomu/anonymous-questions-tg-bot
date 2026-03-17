@@ -2,6 +2,8 @@ import { createBot } from "./bot/createBot";
 import { startServer } from "./server";
 
 async function main() {
+  // Главная точка входа: создаем бота и передаем управление
+  // в слой запуска, который решает, работать через polling или webhook.
   const bot = createBot();
 
   process.once("SIGINT", () => bot.stop("SIGINT"));

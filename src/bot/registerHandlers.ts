@@ -152,6 +152,8 @@ async function deliverAnswerToStudent(
   teacherId: number,
   answerText: string
 ) {
+  // Сначала доставляем сообщение студенту, и только потом меняем статус вопроса в БД.
+  // Это защищает от ситуации, когда вопрос уже "answered", а Telegram-отправка не удалась.
   const question = getQuestionById(questionId);
   if (!question) {
     throw new Error("Question not found");
@@ -191,6 +193,8 @@ async function deliverTeacherMessageToStudent(
 }
 
 export function registerHandlers(bot: Telegraf<BotContext>) {
+  // В этом файле сосредоточен почти весь "поведенческий" код бота:
+  // какие события мы слушаем и что делаем в каждом пользовательском сценарии.
   bot.start(async (ctx) => {
     const user = ensureUser(ctx);
     const session = getSession(ctx);
@@ -356,6 +360,8 @@ export function registerHandlers(bot: Telegraf<BotContext>) {
     const session = getSession(ctx);
     const text = ctx.message.text.trim();
 
+    // Если студент сейчас находится в режиме "ожидаем текст вопроса",
+    // любое следующее текстовое сообщение трактуем как новый вопрос.
     if (user.role === "student" && session.student.mode === "awaiting_question") {
       const question = createQuestion(user.id, text);
       session.student = { mode: "idle" };
@@ -369,6 +375,8 @@ export function registerHandlers(bot: Telegraf<BotContext>) {
       return;
     }
 
+    // Для преподавателя смысл следующего сообщения зависит от сохраненного состояния:
+    // это либо ответ на вопрос, либо отдельное сообщение выбранному студенту.
     if (user.role === "teacher" && session.teacher.mode === "awaiting_answer") {
       const { questionId } = session.teacher;
       try {

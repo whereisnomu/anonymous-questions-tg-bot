@@ -15,6 +15,14 @@
 - история сообщений хранится в `SQLite`
 - база создается автоматически при первом запуске
 
+## Учебный режим
+
+Если хочешь разбираться в проекте как в учебном примере, начни с этих материалов:
+
+- [docs/GUIDE.ru.md](docs/GUIDE.ru.md) — как читать проект по шагам
+- [docs/ARCHITECTURE.ru.md](docs/ARCHITECTURE.ru.md) — из каких слоев он состоит и как течет data flow
+- [docs/WORKSHOP.ru.md](docs/WORKSHOP.ru.md) — практические упражнения по этой кодовой базе
+
 ## Стек
 
 - `Node.js`
@@ -141,6 +149,13 @@ src/
   index.ts
   server.ts
   types.ts
+```
+
+```txt
+docs/
+  GUIDE.ru.md
+  ARCHITECTURE.ru.md
+  WORKSHOP.ru.md
 ```
 
 ## Статус проекта
