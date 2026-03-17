@@ -1,38 +1,148 @@
-# Anonymous Questions Bot
+# Анонимный Telegram-бот для вопросов преподавателю
 
-Minimal Telegram bot for anonymous student questions to one teacher.
+Минималистичный бот на `TypeScript`, через которого студенты могут анонимно задавать вопросы преподавателю, а преподаватель может отвечать и вести переписку прямо в Telegram.
 
-## Features
+## Что умеет
 
-- Students send anonymous questions through Telegram buttons
-- Teacher works from an interactive Telegram panel with buttons
-- Teacher can open recent questions, answer them, browse students by internal id, and send direct messages
-- Students receive answers and teacher messages in the same chat
-- SQLite storage with automatic table creation
+- студент задает вопрос через кнопки без команд
+- преподаватель работает через интерактивное меню в Telegram
+- вопросы отображаются списком с анонимными метками вида `anon-<id> + sticker`
+- преподаватель может:
+  - открыть последние вопросы
+  - ответить на вопрос
+  - открыть список студентов по внутренним id
+  - отправить студенту отдельное сообщение
+- история сообщений хранится в `SQLite`
+- база создается автоматически при первом запуске
 
-## Setup
+## Стек
 
-1. Copy `.env.example` to `.env`
-2. Set `BOT_TOKEN`
-3. Set `TEACHER_CHAT_ID` to your Telegram numeric chat id
-4. Install dependencies with `npm install`
-5. Run `npm run dev`
+- `Node.js`
+- `TypeScript`
+- `Telegraf`
+- `Express`
+- `better-sqlite3`
 
-## Main flow
+## Быстрый старт
 
-- Student presses `Задать вопрос` and sends the question text
-- Teacher presses `Новые вопросы` and selects a question from inline buttons
-- Teacher can answer the selected question without typing command syntax
-- Teacher can open `Студенты`, pick a student by internal id, and send a direct message
+1. Скопируй `.env.example` в `.env`
+2. Укажи токен Telegram-бота в `BOT_TOKEN`
+3. Укажи свой Telegram id в `TEACHER_CHAT_ID`
+4. Установи зависимости:
 
-## Optional commands
+```bash
+npm install
+```
+
+5. Запусти проект в режиме разработки:
+
+```bash
+npm run dev
+```
+
+6. Для production-сборки:
+
+```bash
+npm run build
+npm start
+```
+
+## Переменные окружения
+
+Пример:
+
+```env
+BOT_TOKEN=your_telegram_bot_token
+TEACHER_CHAT_ID=123456789
+PORT=3000
+USE_WEBHOOK=false
+WEBHOOK_DOMAIN=
+WEBHOOK_SECRET=
+```
+
+Описание:
+
+- `BOT_TOKEN` — токен Telegram-бота от `@BotFather`
+- `TEACHER_CHAT_ID` — Telegram id преподавателя
+- `PORT` — порт для Express-сервера
+- `USE_WEBHOOK` — использовать webhook вместо long polling
+- `WEBHOOK_DOMAIN` — публичный HTTPS-домен для webhook
+- `WEBHOOK_SECRET` — секретный путь webhook
+
+## Как это работает
+
+### Студент
+
+- нажимает `Задать вопрос`
+- отправляет текст вопроса
+- получает подтверждение, что вопрос отправлен анонимно
+
+### Преподаватель
+
+- открывает `Новые вопросы`
+- выбирает нужный вопрос из списка
+- отвечает на него через кнопку
+- при необходимости пишет студенту повторно через карточку студента или вопроса
+
+## Команды
+
+Хотя основной сценарий кнопочный, служебные команды тоже доступны:
 
 - `/start`
 - `/help`
 - `/questions`
-- `/reply <question_id> <answer>`
+- `/reply <question_id> <ответ>`
 
-## Notes
+## Хранение данных
 
-- By default the app uses long polling
-- Set `USE_WEBHOOK=true` and webhook variables if you want to receive Telegram updates via Express
+По умолчанию бот использует локальную базу:
+
+```txt
+data/bot.sqlite
+```
+
+В ней хранятся:
+
+- пользователи
+- вопросы
+- ответы
+- история переписки
+
+## Запуск 24/7
+
+Для постоянной работы проще всего запускать бота на `VPS/VDS` через `pm2`.
+
+Пример:
+
+```bash
+npm run build
+pm2 start dist/index.js --name anon-bot
+pm2 save
+pm2 startup
+```
+
+## Режим webhook
+
+Если нужен webhook:
+
+- установи `USE_WEBHOOK=true`
+- укажи `WEBHOOK_DOMAIN`
+- задай `WEBHOOK_SECRET`
+
+Если webhook не нужен, оставь `USE_WEBHOOK=false` — для небольшого личного проекта это самый простой режим.
+
+## Структура проекта
+
+```txt
+src/
+  bot/
+  config.ts
+  db.ts
+  index.ts
+  server.ts
+  types.ts
+```
+
+## Статус проекта
+
+Это личный тулз, который развиваться не будет =)
