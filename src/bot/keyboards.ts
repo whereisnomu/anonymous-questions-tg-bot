@@ -9,7 +9,7 @@ export const studentMainKeyboard = Markup.keyboard([
 ]).resize();
 
 export const teacherMainKeyboard = Markup.keyboard([
-  [Markup.button.text("Новые вопросы"), Markup.button.text("Студенты")],
+  [Markup.button.text("Новые вопросы"), Markup.button.text("Пользователи")],
   [Markup.button.text("Помощь")]
 ]).resize();
 
@@ -24,7 +24,7 @@ export function questionsKeyboard(questions: QuestionWithStudent[]) {
 export function questionActionsKeyboard(questionId: number, studentId: number) {
   return Markup.inlineKeyboard([
     [Markup.button.callback("Ответить", `answer:${questionId}`)],
-    [Markup.button.callback("Написать студенту", `message_student:${studentId}`)],
+    [Markup.button.callback("Написать пользователю", `message_student:${studentId}`)],
     [Markup.button.callback("К списку вопросов", "menu:questions")]
   ]);
 }
@@ -46,8 +46,8 @@ export function studentsKeyboard(students: StudentSummary[]) {
 
 export function studentActionsKeyboard(studentId: number) {
   return Markup.inlineKeyboard([
-    [Markup.button.callback("Написать студенту", `message_student:${studentId}`)],
-    [Markup.button.callback("Вопросы студента", `student_questions:${studentId}`)],
-    [Markup.button.callback("К списку студентов", "menu:students")]
+    [Markup.button.callback("Написать пользователю", `message_student:${studentId}`)],
+    [Markup.button.callback("Вопросы пользователя", `student_questions:${studentId}`)],
+    [Markup.button.callback("К списку пользователей", "menu:students")]
   ]);
 }

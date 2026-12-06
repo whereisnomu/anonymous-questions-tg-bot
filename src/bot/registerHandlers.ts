@@ -26,7 +26,7 @@ import {
   studentsKeyboard,
   teacherMainKeyboard
 } from "./keyboards";
-import { studentHelp, teacherHelp } from "./messages";
+import { ownerHelp, userHelp } from "./messages";
 
 function formatQuestionPreview(text: string): string {
   return text.length > 220 ? `${text.slice(0, 217)}...` : text;
@@ -46,12 +46,7 @@ function formatConversationHistory(studentId: number, questionId?: number): stri
     .slice()
     .reverse()
     .map((entry) => {
-      const prefix =
-        entry.kind === "student_question"
-          ? "Студент"
-          : entry.kind === "teacher_answer"
-            ? "Ответ"
-            : "Сообщение";
+      const prefix = entry.kind === "student_question" ? "Пользователь" : "Владелец";
       const questionSuffix = entry.questionId ? ` #${entry.questionId}` : "";
       return `${prefix}${questionSuffix}: ${formatHistoryPreview(entry.text)}`;
     });
@@ -83,7 +78,7 @@ function getStudentQuestion(user: UserRecord, questionId: number) {
   return null;
 }
 
-async function showTeacherMenu(ctx: BotContext, text = "Панель преподавателя") {
+async function showTeacherMenu(ctx: BotContext, text = "Панель владельца бота") {
   await ctx.reply(text, teacherMainKeyboard);
 }
 
@@ -99,7 +94,7 @@ async function showQuestionsList(ctx: BotContext, onlyStudentId?: number) {
   }
 
   await ctx.reply(
-    onlyStudentId ? "Последние вопросы выбранного студента:" : "Последние вопросы:",
+    onlyStudentId ? "Последние вопросы пользователя:" : "Последние вопросы:",
     questionsKeyboard(questions)
   );
 }
@@ -107,11 +102,11 @@ async function showQuestionsList(ctx: BotContext, onlyStudentId?: number) {
 async function showStudentsList(ctx: BotContext) {
   const students = listStudents();
   if (students.length === 0) {
-    await ctx.reply("Студентов пока нет. Список заполнится после первого вопроса.");
+    await ctx.reply("Пользователей пока нет. Список появится после первого вопроса.");
     return;
   }
 
-  await ctx.reply("Выбери студента:", studentsKeyboard(students));
+  await ctx.reply("Выбери пользователя:", studentsKeyboard(students));
 }
 
 async function showQuestionCard(ctx: BotContext, questionId: number) {
@@ -123,7 +118,7 @@ async function showQuestionCard(ctx: BotContext, questionId: number) {
 
   const lines = [
     `Вопрос #${question.id}`,
-    `Студент: ${formatQuestionStudent(question)}`,
+    `Автор: ${formatQuestionStudent(question)}`,
     `Статус: ${question.status === "pending" ? "ожидает ответа" : "отвечен"}`,
     "",
     question.text,
@@ -141,13 +136,13 @@ async function showQuestionCard(ctx: BotContext, questionId: number) {
 async function showStudentCard(ctx: BotContext, studentId: number) {
   const student = getStudentById(studentId);
   if (!student) {
-    await ctx.reply("Студент не найден.");
+    await ctx.reply("Пользователь не найден.");
     return;
   }
 
   await ctx.reply(
     [
-      `Студент: ${formatStudentSummary(student)}`,
+      `Пользователь: ${formatStudentSummary(student)}`,
       `Внутренний ID: ${student.id}`,
       `Вопросов: ${student.questionsCount}`,
       "",
@@ -171,7 +166,7 @@ async function deliverAnswerToStudent(
 
   await bot.telegram.sendMessage(
     question.studentTelegramId,
-    `Преподаватель ответил на твой вопрос #${question.id}:\n\n${answerText}`,
+    `Ответ на твой анонимный вопрос #${question.id}:\n\n${answerText}`,
     continueQuestionKeyboard(question.id)
   );
 
@@ -190,12 +185,12 @@ async function deliverTeacherMessageToStudent(
 ) {
   const student = getStudentById(studentId);
   if (!student) {
-    throw new Error("Студент не найден.");
+    throw new Error("Пользователь не найден.");
   }
 
   await bot.telegram.sendMessage(
     student.telegramId,
-    `Сообщение от преподавателя:\n\n${text}`,
+    `Сообщение от владельца бота:\n\n${text}`,
     studentMainKeyboard
   );
 
@@ -234,18 +229,18 @@ export function registerHandlers(bot: Telegraf<BotContext>) {
     session.teacher = { mode: "idle" };
 
     if (user.role === "teacher") {
-      await showTeacherMenu(ctx, "Бот подключен. Управление теперь через кнопки.");
-      await ctx.reply(teacherHelp);
+      await showTeacherMenu(ctx, "Бот подключен. Панель владельца доступна ниже.");
+      await ctx.reply(ownerHelp);
       return;
     }
 
-    await showStudentMenu(ctx, "Привет. Здесь можно анонимно задать вопрос преподавателю.");
-    await ctx.reply(studentHelp);
+    await showStudentMenu(ctx, "Привет! Здесь можно анонимно задать вопрос.");
+    await ctx.reply(userHelp);
   });
 
   bot.help(async (ctx) => {
     const user = ensureUser(ctx);
-    await ctx.reply(user.role === "teacher" ? teacherHelp : studentHelp);
+    await ctx.reply(user.role === "teacher" ? ownerHelp : userHelp);
   });
 
   bot.command("cancel", async (ctx) => {
@@ -262,7 +257,7 @@ export function registerHandlers(bot: Telegraf<BotContext>) {
   bot.command("questions", async (ctx) => {
     const user = ensureUser(ctx);
     if (user.role !== "teacher") {
-      await ctx.reply("Эта команда доступна только преподавателю.");
+      await ctx.reply("Эта команда доступна только владельцу бота.");
       return;
     }
 
@@ -272,7 +267,7 @@ export function registerHandlers(bot: Telegraf<BotContext>) {
   bot.command("reply", async (ctx) => {
     const user = ensureUser(ctx);
     if (user.role !== "teacher") {
-      await ctx.reply("Эта команда доступна только преподавателю.");
+      await ctx.reply("Эта команда доступна только владельцу бота.");
       return;
     }
 
@@ -293,34 +288,34 @@ export function registerHandlers(bot: Telegraf<BotContext>) {
       await ctx.reply("Не удалось отправить ответ.", teacherMainKeyboard);
       return;
     }
-    await ctx.reply(`Ответ отправлен студенту для вопроса #${questionId}.`, teacherMainKeyboard);
+    await ctx.reply(`Ответ отправлен пользователю для вопроса #${questionId}.`, teacherMainKeyboard);
   });
 
   bot.hears("Задать вопрос", async (ctx) => {
     const user = ensureUser(ctx);
     if (user.role !== "student") {
-      await ctx.reply("Эта кнопка предназначена для студента.", teacherMainKeyboard);
+      await ctx.reply("Эта кнопка предназначена для пользователей.", teacherMainKeyboard);
       return;
     }
 
     getSession(ctx).student = { mode: "awaiting_question" };
-    await ctx.reply("Напиши свой вопрос одним сообщением. Я отправлю его преподавателю анонимно.");
+    await ctx.reply("Напиши свой вопрос одним сообщением. Я передам его владельцу бота анонимно.");
   });
 
   bot.hears("Новые вопросы", async (ctx) => {
     const user = ensureUser(ctx);
     if (user.role !== "teacher") {
-      await ctx.reply("Эта кнопка доступна только преподавателю.", studentMainKeyboard);
+      await ctx.reply("Эта кнопка доступна только владельцу бота.", studentMainKeyboard);
       return;
     }
 
     await showQuestionsList(ctx);
   });
 
-  bot.hears("Студенты", async (ctx) => {
+  bot.hears("Пользователи", async (ctx) => {
     const user = ensureUser(ctx);
     if (user.role !== "teacher") {
-      await ctx.reply("Эта кнопка доступна только преподавателю.", studentMainKeyboard);
+      await ctx.reply("Эта кнопка доступна только владельцу бота.", studentMainKeyboard);
       return;
     }
 
@@ -329,7 +324,7 @@ export function registerHandlers(bot: Telegraf<BotContext>) {
 
   bot.hears("Помощь", async (ctx) => {
     const user = ensureUser(ctx);
-    await ctx.reply(user.role === "teacher" ? teacherHelp : studentHelp);
+    await ctx.reply(user.role === "teacher" ? ownerHelp : userHelp);
   });
 
   bot.action(/^menu:(questions|students)$/, async (ctx) => {
@@ -416,12 +411,12 @@ export function registerHandlers(bot: Telegraf<BotContext>) {
     session.teacher = { mode: "idle" };
     const studentId = Number(ctx.match[1]);
     if (!getStudentById(studentId)) {
-      await ctx.answerCbQuery("Студент недоступен.");
+      await ctx.answerCbQuery("Пользователь недоступен.");
       return;
     }
 
     await ctx.answerCbQuery();
-    await ctx.reply(`Напиши сообщение для студента ID ${studentId}. Оно уйдет ему напрямую в Telegram.`);
+    await ctx.reply(`Напиши сообщение пользователю ID ${studentId}. Оно придёт ему в Telegram.`);
     session.teacher = { mode: "awaiting_student_message", studentId };
   });
 
@@ -449,13 +444,13 @@ export function registerHandlers(bot: Telegraf<BotContext>) {
 
       try {
         await bot.telegram.sendMessage(
-          config.teacherChatId,
-          `Новый анонимный вопрос #${question.id}\nСтудент: ${formatAnonLabel(user.id)}\nСтатус: ожидает\n\n${formatQuestionPreview(question.text)}`,
+          config.ownerChatId,
+          `Новый анонимный вопрос #${question.id}\nАвтор: ${formatAnonLabel(user.id)}\nСтатус: ожидает\n\n${formatQuestionPreview(question.text)}`,
           questionActionsKeyboard(question.id, user.id)
         );
       } catch {
         await ctx.reply(
-          `Вопрос #${question.id} сохранён, но уведомление преподавателю отправить не удалось.`,
+          `Вопрос #${question.id} сохранён, но уведомление владельцу бота отправить не удалось.`,
           studentMainKeyboard
         );
         return;
@@ -475,8 +470,8 @@ export function registerHandlers(bot: Telegraf<BotContext>) {
 
       try {
         await bot.telegram.sendMessage(
-          config.teacherChatId,
-          `Продолжение вопроса #${question.id}\nСтудент: ${formatAnonLabel(user.id)}\n\n${text}`,
+          config.ownerChatId,
+          `Продолжение вопроса #${question.id}\nАвтор: ${formatAnonLabel(user.id)}\n\n${text}`,
           questionActionsKeyboard(question.id, user.id)
         );
         appendQuestionMessage(question.id, user.id, "student_question", text);
@@ -508,10 +503,10 @@ export function registerHandlers(bot: Telegraf<BotContext>) {
       try {
         await deliverTeacherMessageToStudent(bot, studentId, text);
       } catch {
-        await ctx.reply("Не удалось отправить сообщение студенту.", teacherMainKeyboard);
+        await ctx.reply("Не удалось отправить сообщение пользователю.", teacherMainKeyboard);
         return;
       }
-      await ctx.reply(`Сообщение отправлено студенту ID ${studentId}.`, teacherMainKeyboard);
+      await ctx.reply(`Сообщение отправлено пользователю ID ${studentId}.`, teacherMainKeyboard);
       return;
     }
 
@@ -520,6 +515,6 @@ export function registerHandlers(bot: Telegraf<BotContext>) {
       return;
     }
 
-    await showTeacherMenu(ctx, "Используй кнопки «Новые вопросы» или «Студенты».");
+    await showTeacherMenu(ctx, "Используй кнопки «Новые вопросы» или «Пользователи».");
   });
 }

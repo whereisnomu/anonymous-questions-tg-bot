@@ -2,7 +2,7 @@
   "name": "anon-questions-bot",
   "version": "0.1.0",
   "private": true,
-  "description": "Telegram bot for anonymous student questions to a teacher.",
+  "description": "Telegram bot for anonymous questions and private replies.",
   "main": "dist/index.js",
   "scripts": {
     "build": "tsc -p tsconfig.json",

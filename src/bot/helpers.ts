@@ -13,7 +13,7 @@ export function getTelegramUser(ctx: BotContext) {
 }
 
 export function getRole(telegramId: number): UserRole {
-  return telegramId === config.teacherChatId ? "teacher" : "student";
+  return telegramId === config.ownerChatId ? "teacher" : "student";
 }
 
 export function ensureUser(ctx: BotContext): UserRecord {
@@ -28,5 +28,5 @@ export function ensureUser(ctx: BotContext): UserRecord {
 }
 
 export function isTeacher(ctx: BotContext): boolean {
-  return getTelegramUser(ctx).id === config.teacherChatId;
+  return getTelegramUser(ctx).id === config.ownerChatId;
 }

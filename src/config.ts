@@ -27,7 +27,7 @@ function getRequiredString(name: string): string {
 
 export const config = {
   botToken: getRequiredString("BOT_TOKEN"),
-  teacherChatId: getRequiredNumber("TEACHER_CHAT_ID"),
+  ownerChatId: getRequiredNumber("OWNER_CHAT_ID"),
   port: Number(process.env.PORT ?? 3000),
   useWebhook: process.env.USE_WEBHOOK === "true",
   webhookDomain: process.env.WEBHOOK_DOMAIN ?? "",
