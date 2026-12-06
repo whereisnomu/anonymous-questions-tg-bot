@@ -8,7 +8,7 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
 
-$script:ProjectRoot = [System.IO.Path]::GetFullPath($PSScriptRoot)
+$script:ProjectRoot = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot ".."))
 $script:EntryPoint = [System.IO.Path]::GetFullPath((Join-Path $script:ProjectRoot "dist\index.js"))
 $script:EnvFile = Join-Path $script:ProjectRoot ".env"
 $script:TaskPath = "\"
