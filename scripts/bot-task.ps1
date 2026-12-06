@@ -10,8 +10,11 @@ $ErrorActionPreference = "Stop"
 
 $script:ProjectRoot = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot ".."))
 $script:EntryPoint = [System.IO.Path]::GetFullPath((Join-Path $script:ProjectRoot "dist\index.js"))
+$script:RunnerPath = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot "run-bot.vbs"))
 $script:EnvFile = Join-Path $script:ProjectRoot ".env"
 $script:TaskPath = "\"
+$script:WscriptPath = [System.IO.Path]::GetFullPath((Get-Command wscript.exe -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source)
+$script:NodePath = [System.IO.Path]::GetFullPath((Get-Command node.exe -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source)
 $currentIdentity = [System.Security.Principal.WindowsIdentity]::GetCurrent()
 $script:CurrentSid = $currentIdentity.User.Value
 
@@ -25,7 +28,8 @@ finally {
 }
 $script:TaskName = "AnonymousQuestionsBot-$sidHash"
 $script:TaskDescription = "Anonymous Q&A bot | root=$($script:ProjectRoot) | user=$($script:CurrentSid)"
-$script:ExpectedArguments = '"' + $script:EntryPoint + '"'
+$script:LegacyArguments = '"' + $script:EntryPoint + '"'
+$script:ExpectedArguments = '//B //NoLogo "' + $script:RunnerPath + '" "' + $script:NodePath + '"'
 
 function Resolve-IdentitySid {
     param([string]$Identity)
@@ -85,13 +89,11 @@ function Assert-ExpectedTask {
     }
 
     $taskAction = $Task.Actions[0]
-    if ([System.IO.Path]::GetFileName([string]$taskAction.Execute) -ine "node.exe") {
-        throw "Задача запускает неожиданный исполняемый файл. Операция отменена."
-    }
-
-    $actionEntryPoint = ([string]$taskAction.Arguments).Trim('"')
-    if ([System.IO.Path]::GetFullPath($actionEntryPoint) -ine $script:EntryPoint) {
-        throw "Путь запуска в задаче не совпадает с этой копией проекта. Операция отменена."
+    $actionPath = [System.IO.Path]::GetFullPath([string]$taskAction.Execute)
+    $isHiddenRunner = $actionPath -ieq $script:WscriptPath -and [string]$taskAction.Arguments -ceq $script:ExpectedArguments
+    $isLegacyNode = $actionPath -ieq $script:NodePath -and [string]$taskAction.Arguments -ceq $script:LegacyArguments
+    if (-not $isHiddenRunner -and -not $isLegacyNode) {
+        throw "Путь или команда запуска не совпадает с этой копией проекта. Операция отменена."
     }
 
     if ([System.IO.Path]::GetFullPath([string]$taskAction.WorkingDirectory) -ine $script:ProjectRoot) {
@@ -121,6 +123,36 @@ function Assert-ExpectedTask {
     }
 }
 
+function Wait-ForTaskStop {
+    for ($attempt = 0; $attempt -lt 40; $attempt++) {
+        $task = Get-OwnScheduledTask
+        if ($null -eq $task -or $task.State -ne "Running") {
+            return
+        }
+        Start-Sleep -Milliseconds 250
+    }
+
+    throw "Планировщик не остановил задачу вовремя."
+}
+
+function Stop-ExactBotProcesses {
+    try {
+        $processes = @(
+            Get-CimInstance -ClassName Win32_Process -Filter "Name='node.exe'" -ErrorAction Stop |
+                Where-Object {
+                    $_.CommandLine -and $_.CommandLine.IndexOf($script:EntryPoint, [System.StringComparison]::OrdinalIgnoreCase) -ge 0
+                }
+        )
+    }
+    catch {
+        throw "Не удалось безопасно проверить процессы бота."
+    }
+
+    foreach ($process in $processes) {
+        Stop-Process -Id ([int]$process.ProcessId) -Force -ErrorAction Stop
+    }
+}
+
 function Assert-ReadyToRun {
     if (-not (Test-Path -LiteralPath $script:EnvFile -PathType Leaf)) {
         throw "Не найден .env. Создай его по образцу .env.example и заполни локально."
@@ -134,17 +166,25 @@ function Assert-ReadyToRun {
 switch ($Action) {
     "Register" {
         Assert-ReadyToRun
-        $nodeCommand = Get-Command node.exe -CommandType Application -ErrorAction Stop | Select-Object -First 1
-        $nodePath = [System.IO.Path]::GetFullPath($nodeCommand.Source)
         $existingTask = Get-OwnScheduledTask
 
         if ($null -ne $existingTask) {
             Assert-ExpectedTask $existingTask
-            Write-Output "Задача уже зарегистрирована для этой копии проекта."
-            break
+            $existingActionPath = [System.IO.Path]::GetFullPath([string]$existingTask.Actions[0].Execute)
+            if ($existingActionPath -ieq $script:WscriptPath) {
+                Write-Output "Скрытая задача уже зарегистрирована для этой копии проекта."
+                break
+            }
+
+            if ($existingTask.State -eq "Running") {
+                Stop-ScheduledTask -TaskPath $script:TaskPath -TaskName $script:TaskName
+                Wait-ForTaskStop
+            }
+            Stop-ExactBotProcesses
+            Unregister-ScheduledTask -TaskPath $script:TaskPath -TaskName $script:TaskName -Confirm:$false
         }
 
-        $taskAction = New-ScheduledTaskAction -Execute $nodePath -Argument $script:ExpectedArguments -WorkingDirectory $script:ProjectRoot
+        $taskAction = New-ScheduledTaskAction -Execute $script:WscriptPath -Argument $script:ExpectedArguments -WorkingDirectory $script:ProjectRoot
         $taskTrigger = New-ScheduledTaskTrigger -AtLogOn -User $currentIdentity.Name
         $taskPrincipal = New-ScheduledTaskPrincipal -UserId $currentIdentity.Name -LogonType Interactive -RunLevel Limited
         $taskSettings = New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -StartWhenAvailable -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 5 -RestartInterval (New-TimeSpan -Minutes 1)
@@ -178,10 +218,13 @@ switch ($Action) {
         }
         Assert-ExpectedTask $task
         if ($task.State -ne "Running") {
-            Write-Output "Бот уже остановлен."
+            Stop-ExactBotProcesses
+            Write-Output "Задача уже остановлена."
             break
         }
         Stop-ScheduledTask -TaskPath $script:TaskPath -TaskName $script:TaskName
+        Wait-ForTaskStop
+        Stop-ExactBotProcesses
         Write-Output "Бот остановлен. При следующем входе задача снова запустится."
     }
 
