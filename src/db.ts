@@ -193,7 +193,7 @@ const listConversationEntriesStatement = db.prepare(`
     text,
     created_at AS createdAt
   FROM conversation_entries
-  WHERE student_id = ?
+  WHERE student_id = ? AND (? IS NULL OR question_id = ?)
   ORDER BY id DESC
   LIMIT ?
 `);
@@ -257,8 +257,8 @@ export function listQuestionsByStudent(studentId: number, limit = 10): QuestionW
   return listQuestionsByStudentStatement.all(studentId, limit) as QuestionWithStudent[];
 }
 
-export function listConversationEntries(studentId: number, limit = 8): ConversationEntry[] {
-  return listConversationEntriesStatement.all(studentId, limit) as ConversationEntry[];
+export function listConversationEntries(studentId: number, limit = 8, questionId: number | null = null): ConversationEntry[] {
+  return listConversationEntriesStatement.all(studentId, questionId, questionId, limit) as ConversationEntry[];
 }
 
 function insertConversationEntry(
@@ -298,4 +298,13 @@ export function answerQuestion(questionId: number, teacherId: number, text: stri
 
 export function createTeacherMessage(studentId: number, text: string) {
   insertConversationEntry(studentId, null, "teacher_message", text);
+}
+
+export function appendQuestionMessage(
+  questionId: number,
+  studentId: number,
+  kind: "student_question" | "teacher_answer",
+  text: string
+) {
+  insertConversationEntry(studentId, questionId, kind, text);
 }

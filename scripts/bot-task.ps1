@@ -1,0 +1,201 @@
+[CmdletBinding()]
+param(
+    [Parameter(Mandatory = $true)]
+    [ValidateSet("Register", "Start", "Stop", "Status")]
+    [string]$Action
+)
+
+Set-StrictMode -Version Latest
+$ErrorActionPreference = "Stop"
+
+$script:ProjectRoot = [System.IO.Path]::GetFullPath($PSScriptRoot)
+$script:EntryPoint = [System.IO.Path]::GetFullPath((Join-Path $script:ProjectRoot "dist\index.js"))
+$script:EnvFile = Join-Path $script:ProjectRoot ".env"
+$script:TaskPath = "\"
+$currentIdentity = [System.Security.Principal.WindowsIdentity]::GetCurrent()
+$script:CurrentSid = $currentIdentity.User.Value
+
+$sha256 = [System.Security.Cryptography.SHA256]::Create()
+try {
+    $sidBytes = [System.Text.Encoding]::UTF8.GetBytes($script:CurrentSid)
+    $sidHash = [System.BitConverter]::ToString($sha256.ComputeHash($sidBytes)).Replace("-", "").Substring(0, 12).ToLowerInvariant()
+}
+finally {
+    $sha256.Dispose()
+}
+$script:TaskName = "AnonymousQuestionsBot-$sidHash"
+$script:TaskDescription = "Anonymous Q&A bot | root=$($script:ProjectRoot) | user=$($script:CurrentSid)"
+$script:ExpectedArguments = '"' + $script:EntryPoint + '"'
+
+function Resolve-IdentitySid {
+    param([string]$Identity)
+
+    if ([string]::IsNullOrWhiteSpace($Identity)) {
+        return $null
+    }
+
+    if ($Identity -match "^S-\d-\d+(-\d+)+$") {
+        return $Identity
+    }
+
+    try {
+        $account = New-Object -TypeName System.Security.Principal.NTAccount -ArgumentList $Identity
+        return $account.Translate([System.Security.Principal.SecurityIdentifier]).Value
+    }
+    catch {
+        return $null
+    }
+}
+
+function Get-OwnScheduledTask {
+    try {
+        $tasks = @(Get-ScheduledTask -TaskPath $script:TaskPath -ErrorAction Stop)
+    }
+    catch {
+        if ($_.CategoryInfo.Category -eq [System.Management.Automation.ErrorCategory]::ObjectNotFound) {
+            return $null
+        }
+
+        throw "Не удалось безопасно проверить задачу Планировщика."
+    }
+
+    foreach ($task in $tasks) {
+        if ($task.TaskName -eq $script:TaskName) {
+            return $task
+        }
+    }
+
+    return $null
+}
+
+function Assert-ExpectedTask {
+    param([Parameter(Mandatory = $true)]$Task)
+
+    $principalSid = Resolve-IdentitySid $Task.Principal.UserId
+    if ($principalSid -ne $script:CurrentSid) {
+        throw "Задача с таким именем принадлежит другому пользователю. Операция отменена."
+    }
+
+    if ($Task.Description -cne $script:TaskDescription) {
+        throw "Конфигурация задачи не совпадает с этой копией проекта. Операция отменена."
+    }
+
+    if (@($Task.Actions).Count -ne 1) {
+        throw "У задачи неожиданное число действий. Операция отменена."
+    }
+
+    $taskAction = $Task.Actions[0]
+    if ([System.IO.Path]::GetFileName([string]$taskAction.Execute) -ine "node.exe") {
+        throw "Задача запускает неожиданный исполняемый файл. Операция отменена."
+    }
+
+    $actionEntryPoint = ([string]$taskAction.Arguments).Trim('"')
+    if ([System.IO.Path]::GetFullPath($actionEntryPoint) -ine $script:EntryPoint) {
+        throw "Путь запуска в задаче не совпадает с этой копией проекта. Операция отменена."
+    }
+
+    if ([System.IO.Path]::GetFullPath([string]$taskAction.WorkingDirectory) -ine $script:ProjectRoot) {
+        throw "Рабочая папка задачи не совпадает с этой копией проекта. Операция отменена."
+    }
+
+    if ($Task.Principal.LogonType -notin @("Interactive", "InteractiveToken")) {
+        throw "Задача настроена не для интерактивного входа текущего пользователя. Операция отменена."
+    }
+
+    if ($Task.Principal.RunLevel -ne "Limited") {
+        throw "Задача настроена с неожиданным уровнем привилегий. Операция отменена."
+    }
+
+    $logonTriggers = @(
+        $Task.Triggers | Where-Object {
+            $_.CimClass.CimClassName -eq "MSFT_TaskLogonTrigger"
+        }
+    )
+    if ($logonTriggers.Count -ne 1) {
+        throw "У задачи неожиданное расписание запуска. Операция отменена."
+    }
+
+    $triggerSid = Resolve-IdentitySid $logonTriggers[0].UserId
+    if ($triggerSid -ne $script:CurrentSid) {
+        throw "Задача настроена для входа другого пользователя. Операция отменена."
+    }
+}
+
+function Assert-ReadyToRun {
+    if (-not (Test-Path -LiteralPath $script:EnvFile -PathType Leaf)) {
+        throw "Не найден .env. Создай его по образцу .env.example и заполни локально."
+    }
+
+    if (-not (Test-Path -LiteralPath $script:EntryPoint -PathType Leaf)) {
+        throw "Не найден dist/index.js. Сначала выполни npm ci --ignore-scripts и npm run build."
+    }
+}
+
+switch ($Action) {
+    "Register" {
+        Assert-ReadyToRun
+        $nodeCommand = Get-Command node.exe -CommandType Application -ErrorAction Stop | Select-Object -First 1
+        $nodePath = [System.IO.Path]::GetFullPath($nodeCommand.Source)
+        $existingTask = Get-OwnScheduledTask
+
+        if ($null -ne $existingTask) {
+            Assert-ExpectedTask $existingTask
+            Write-Output "Задача уже зарегистрирована для этой копии проекта."
+            break
+        }
+
+        $taskAction = New-ScheduledTaskAction -Execute $nodePath -Argument $script:ExpectedArguments -WorkingDirectory $script:ProjectRoot
+        $taskTrigger = New-ScheduledTaskTrigger -AtLogOn -User $currentIdentity.Name
+        $taskPrincipal = New-ScheduledTaskPrincipal -UserId $currentIdentity.Name -LogonType Interactive -RunLevel Limited
+        $taskSettings = New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -StartWhenAvailable -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 5 -RestartInterval (New-TimeSpan -Minutes 1)
+
+        Register-ScheduledTask -TaskPath $script:TaskPath -TaskName $script:TaskName -Action $taskAction -Trigger $taskTrigger -Principal $taskPrincipal -Settings $taskSettings -Description $script:TaskDescription | Out-Null
+
+        $registeredTask = Get-OwnScheduledTask
+        if ($null -eq $registeredTask) {
+            throw "Планировщик не вернул созданную задачу."
+        }
+        Assert-ExpectedTask $registeredTask
+        Write-Output "Задача зарегистрирована. Она запускается при следующем входе в Windows."
+    }
+
+    "Start" {
+        Assert-ReadyToRun
+        $task = Get-OwnScheduledTask
+        if ($null -eq $task) {
+            throw "Задача не зарегистрирована. Сначала выполни действие Register."
+        }
+        Assert-ExpectedTask $task
+        Start-ScheduledTask -TaskPath $script:TaskPath -TaskName $script:TaskName
+        Write-Output "Бот запущен через Планировщик."
+    }
+
+    "Stop" {
+        $task = Get-OwnScheduledTask
+        if ($null -eq $task) {
+            Write-Output "Задача не зарегистрирована."
+            break
+        }
+        Assert-ExpectedTask $task
+        if ($task.State -ne "Running") {
+            Write-Output "Бот уже остановлен."
+            break
+        }
+        Stop-ScheduledTask -TaskPath $script:TaskPath -TaskName $script:TaskName
+        Write-Output "Бот остановлен. При следующем входе задача снова запустится."
+    }
+
+    "Status" {
+        $task = Get-OwnScheduledTask
+        if ($null -eq $task) {
+            Write-Output "Задача не зарегистрирована."
+            break
+        }
+        Assert-ExpectedTask $task
+        $taskInfo = Get-ScheduledTaskInfo -TaskPath $script:TaskPath -TaskName $script:TaskName
+        Write-Output ("Задача: {0}" -f $script:TaskName)
+        Write-Output ("Состояние: {0}" -f $task.State)
+        Write-Output ("Последний запуск: {0}" -f $taskInfo.LastRunTime)
+        Write-Output ("Результат последнего запуска: {0}" -f $taskInfo.LastTaskResult)
+    }
+}

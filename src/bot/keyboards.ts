@@ -21,17 +21,18 @@ export function questionsKeyboard(questions: QuestionWithStudent[]) {
   );
 }
 
-export function questionActionsKeyboard(questionId: number, studentId: number, answered: boolean) {
-  const rows = [];
+export function questionActionsKeyboard(questionId: number, studentId: number) {
+  return Markup.inlineKeyboard([
+    [Markup.button.callback("Ответить", `answer:${questionId}`)],
+    [Markup.button.callback("Написать студенту", `message_student:${studentId}`)],
+    [Markup.button.callback("К списку вопросов", "menu:questions")]
+  ]);
+}
 
-  if (!answered) {
-    rows.push([Markup.button.callback("Ответить", `answer:${questionId}`)]);
-  }
-
-  rows.push([Markup.button.callback("Написать студенту", `message_student:${studentId}`)]);
-  rows.push([Markup.button.callback("К списку вопросов", "menu:questions")]);
-
-  return Markup.inlineKeyboard(rows);
+export function continueQuestionKeyboard(questionId: number) {
+  return Markup.inlineKeyboard([
+    [Markup.button.callback("Продолжить диалог", `continue:${questionId}`)]
+  ]);
 }
 
 export function studentsKeyboard(students: StudentSummary[]) {

@@ -2,7 +2,8 @@ import { Context, session } from "telegraf";
 
 type StudentSessionState =
   | { mode: "idle" }
-  | { mode: "awaiting_question" };
+  | { mode: "awaiting_question" }
+  | { mode: "awaiting_follow_up"; questionId: number };
 
 type TeacherSessionState =
   | { mode: "idle" }
